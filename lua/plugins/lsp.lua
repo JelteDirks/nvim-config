@@ -49,13 +49,10 @@ return {
       })
 
       vim.lsp.enable({
+        "lemminx",
         "clangd",
-        "ts_ls",
-        "html",
-        "cssls",
         "jsonls",
         "lua_ls",
-        "texlab",
       })
 
       vim.api.nvim_create_autocmd("LspAttach", {
