@@ -42,3 +42,9 @@ vim.api.nvim_create_autocmd('FileType', {
         })
     end
 })
+
+-- Resize windows with Ctrl + arrow keys
+vim.keymap.set("n", "<Up>", ":resize +2<CR>", { desc = "Increase window height" })
+vim.keymap.set("n", "<Down>", ":resize -2<CR>", { desc = "Decrease window height" })
+vim.keymap.set("n", "<Left>", ":vertical resize -2<CR>", { desc = "Decrease window width" })
+vim.keymap.set("n", "<Right>", ":vertical resize +2<CR>", { desc = "Increase window width" })
