@@ -42,29 +42,22 @@ return {
       local SNIPER_BINARY  = vim.fn.expand('$HOME/sniper-vr/lib/sniper')
       local SNIPER_PROCESS = 'sniper' -- verify with: pgrep -a sniper (while a sim runs)
 
-      -- ================= adapter: codelldb =================
-      local codelldb_bin = vim.fn.expand('~/bin/codelldb/extension/adapter/codelldb')
-      if vim.uv.fs_stat(codelldb_bin) == nil then
-        vim.notify(
-          'codelldb not found at ' .. codelldb_bin ..
-          '\nInstall it (see github.com/vadimcn/codelldb/releases), then restart.',
-          vim.log.levels.ERROR
-        )
+      -- ================= adapter: gdb =================
+      local gdb_bin = vim.fn.expand('$HOME/opt/gdb/bin/gdb')
+      if vim.uv.fs_stat(gdb_bin) == nil then
+        vim.notify('gdb not found at ' .. gdb_bin, vim.log.levels.ERROR)
       end
-      dap.adapters.codelldb = {
-        type = 'server',
-        port = '${port}',
-        executable = {
-          command = codelldb_bin,
-          args = { '--port', '${port}' },
-        },
+      dap.adapters.gdb = {
+        type = 'executable',
+        command = gdb_bin,
+        args = { '--interpreter=dap', '--eval-command', 'set print pretty on' },
       }
 
       -- ================= helpers =================
       -- Poll until a process with this exact name exists, return its PID
       local function wait_for_process(name, timeout_ms)
         return function()
-          timeout_ms = timeout_ms or 60000
+          timeout_ms = timeout_ms or 2000
           local deadline = vim.uv.now() + timeout_ms
           vim.notify('Waiting for process "' .. name .. '"...', vim.log.levels.INFO)
           while vim.uv.now() < deadline do
@@ -82,26 +75,29 @@ return {
       dap.configurations.cpp = {
         {
           name = 'Attach to Sniper (wait for launch)',
-          type = 'codelldb',
+          type = 'gdb',
           request = 'attach',
           program = SNIPER_BINARY,
           pid = wait_for_process(SNIPER_PROCESS),
         },
         {
           name = 'Attach to running process (pick)',
-          type = 'codelldb',
+          type = 'gdb',
           request = 'attach',
+          program = function()
+            return vim.fn.input('Path to executable: ', vim.fn.getcwd() .. '/', 'file')
+          end,
           pid = require('dap.utils').pick_process,
         },
         {
           name = 'Launch executable',
-          type = 'codelldb',
+          type = 'gdb',
           request = 'launch',
           program = function()
             return vim.fn.input('Path to executable: ', vim.fn.getcwd() .. '/', 'file')
           end,
           cwd = '${workspaceFolder}',
-          stopOnEntry = false,
+          stopAtBeginningOfMainSubprogram = false,
         },
       }
       dap.configurations.c = dap.configurations.cpp
@@ -129,7 +125,7 @@ return {
           -- attach as soon as the sniper process appears
           dap.run({
             name = 'Attach to Sniper',
-            type = 'codelldb',
+            type = 'gdb',
             request = 'attach',
             --program = SNIPER_BINARY,
             pid = wait_for_process(SNIPER_PROCESS),
@@ -137,35 +133,6 @@ return {
         end)
       end
       package.loaded['sniper_debug'] = M
-
-      -- Remember the window/buffer where debugging started
-      local debug_start_win = nil
-      local debug_start_buf = nil
-
-      local function remember_current_place()
-        debug_start_win = vim.api.nvim_get_current_win()
-        debug_start_buf = vim.api.nvim_get_current_buf()
-      end
-
-      local function restore_current_place()
-        vim.schedule(function()
-          if debug_start_win and vim.api.nvim_win_is_valid(debug_start_win) then
-            vim.api.nvim_set_current_win(debug_start_win)
-
-            if debug_start_buf and vim.api.nvim_buf_is_valid(debug_start_buf) then
-              vim.api.nvim_win_set_buf(debug_start_win, debug_start_buf)
-            end
-          end
-        end)
-      end
-
-      -- Before starting/attaching, remember where you were
-      dap.listeners.before.attach['stay_in_original_file'] = remember_current_place
-      dap.listeners.before.launch['stay_in_original_file'] = remember_current_place
-
-      -- When debugger stops on a frame, restore your original file/window
-      dap.listeners.after.event_stopped['stay_in_original_file'] = restore_current_place
-      dap.listeners.after.stackTrace['stay_in_original_file'] = restore_current_place
 
       -- ================= dap-ui auto open/close =================
       dap.listeners.after.event_initialized['dapui_config'] = dapui.open
