@@ -50,7 +50,7 @@ return {
           lazydev = { module = 'lazydev.integrations.blink', score_offset = 100 },
         },
       },
-      
+
       enabled = function()
         return vim.g.completion
       end,

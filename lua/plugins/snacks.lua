@@ -2,7 +2,22 @@ return {
   {
     "folke/snacks.nvim",
     ---@type snacks.Config
-    opts = {},
+    opts = {
+      bigfile = { enabled = false },
+      dashboard = { enabled = false },
+      explorer = { enabled = false },
+      indent = { enabled = false },
+      input = { enabled = true },
+      picker = { enabled = true },
+      notifier = { enabled = false },
+      quickfile = { enabled = true },
+      scope = { enabled = true },
+      scroll = { enabled = false },
+      statuscolumn = { enabled = true },
+      words = { enabled = true },
+    },
+    lazy = false,
+    priority = 1000,
     init = function()
       local Snacks = require("snacks")
       vim.api.nvim_create_autocmd("User", {

@@ -40,7 +40,7 @@ vim.g.loaded_perl_provider = 0
 vim.opt.hlsearch = true
 vim.keymap.set("n", "<Esc>", "<cmd>nohlsearch<CR>")
 
-vim.api.nvim_create_autocmd({"TextYankPost"}, {
+vim.api.nvim_create_autocmd({ "TextYankPost" }, {
   desc = "Highlight the text that is yanked",
   group = vim.api.nvim_create_augroup("highlight-yanked-text", { clear = true }),
   callback = function(ev)
@@ -48,3 +48,21 @@ vim.api.nvim_create_autocmd({"TextYankPost"}, {
   end,
 })
 
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = "qf",
+  callback = function()
+    vim.keymap.set("n", "dd", function()
+      local current_idx = vim.fn.line(".")
+      local qf_list = vim.fn.getqflist()
+      table.remove(qf_list, current_idx)
+      vim.fn.setqflist(qf_list, "r")
+      local num_items = #qf_list
+      if num_items > 0 then
+        local target_line = math.min(current_idx, num_items)
+        vim.api.nvim_win_set_cursor(0, { target_line, 0 })
+      else
+        vim.cmd("cclose")
+      end
+    end, { buffer = true, desc = "Delete item from quickfix list" })
+  end,
+})

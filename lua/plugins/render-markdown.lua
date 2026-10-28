@@ -9,19 +9,13 @@ return {
 
     ---@module 'render-markdown'
     ---@type render.md.UserConfig
-    opts = {},
-
-    config = function(_, opts)
-
-      local lopts = {
-        completions = {
-          blink = {
-            enabled = true
-          },
+    opts = {
+      latex = { enabled = true },
+      completions = {
+        blink = {
+          enabled = true
         },
-      }
-
-      require("render-markdown").setup(lopts)
-    end,
+      },
+    },
   }
 }

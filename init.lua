@@ -17,3 +17,25 @@ if not ok then
   vim.notify("Colorscheme '" .. vim.g.colorscheme .. "' does not exist", vim.log.levels.ERROR)
 end
 
+local pipe_path = vim.fn.stdpath("cache") .. "/nvim-server.pipe"
+
+local function server_running(path)
+  if vim.fn.filereadable(path) == 0 then
+    return false
+  end
+
+  -- Try connecting via jobstart
+  local ok = pcall(vim.fn.sockconnect, "pipe", path, { rpc = false })
+  return ok
+end
+
+if not server_running(pipe_path) then
+  -- Remove stale socket if present
+  if vim.fn.filereadable(pipe_path) == 1 then
+    vim.fn.delete(pipe_path)
+  end
+
+  vim.fn.serverstart(pipe_path)
+end
+
+vim.env.NVIM = pipe_path

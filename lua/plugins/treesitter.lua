@@ -10,6 +10,7 @@ return {
       ensure_installed = {
         "c",
         "cpp",
+        "cmake",
         "rust",
         "lua",
         "vim",
@@ -21,10 +22,14 @@ return {
         "gitcommit",
         "git_config",
         "gitattributes",
+        "diff",
         "gitignore",
         "html",
         "css",
         "javascript",
+        "python",
+        "latex",
+        "bibtex",
       },
       auto_install = true,
       indent = {
@@ -43,5 +48,16 @@ return {
         additional_vim_regex_highlighting = false,
       },
     },
+    config = function(_, opts)
+      require('nvim-treesitter.configs').setup(opts)
+
+      -- Explicitly ensure highlighting starts for markdown
+      vim.api.nvim_create_autocmd("FileType", {
+        pattern = { "markdown" },
+        callback = function()
+          vim.treesitter.start()
+        end,
+      })
+    end,
   }
 }

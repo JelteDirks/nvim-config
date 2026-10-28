@@ -48,8 +48,64 @@ return {
         root_markers = { "package.json", ".git" },
       })
 
+      vim.lsp.config("texlab", {
+        settings = {
+          texlab = {
+            build = {
+              executable = "latexmk",
+              args = {
+                "-pdf",
+                "-interaction=nonstopmode",
+                "-synctex=1"
+              },
+              onSave = true,
+              forwardSearchAfter = true,
+            },
+            forwardSearch = {
+              executable = "/Applications/Skim.app/Contents/SharedSupport/displayline",
+              args = { "-r", "-g", "%l", "%p", "%f" },
+            },
+            chktex = {
+              onOpenAndSave = true,
+              onEdit = false,
+            },
+          },
+        },
+      })
+
+      vim.lsp.config('jdtls', {
+        cmd = { 'jdtls' }
+      })
+
+      vim.lsp.enable('jdtls')
+
+      vim.lsp.config("clangd", {
+        cmd = {
+          "clangd",
+          "--background-index",
+          "--clang-tidy",
+          "--header-insertion=iwyu",
+          "--completion-style=detailed",
+          "--function-arg-placeholders",
+          "--fallback-style=llvm",
+        },
+        root_markers = {
+          ".clangd",
+          ".clang-tidy",
+          ".clang-format",
+          "compile_commands.json",
+          "compile_flags.txt",
+          "build/compile_commands.json",
+          "build/debug/compile_commands.json",
+          "build/release/compile_commands.json",
+          ".git",
+        },
+      })
+
       vim.lsp.enable({
         "clangd",
+        --"basedpyright",
+        "anakin_language_server",
         "ts_ls",
         "html",
         "cssls",
@@ -67,6 +123,12 @@ return {
             vim.keymap.set("n", lhs, rhs, opts)
           end
 
+          local function vmap(lhs, rhs, opts)
+            opts = opts or {}
+            opts.buffer = attach_event.buf
+            vim.keymap.set("v", lhs, rhs, opts)
+          end
+
           nmap("gd", vim.lsp.buf.definition, { desc = "Go to definition (lsp)" })
           nmap("gD", vim.lsp.buf.declaration, { desc = "Go to declaration (lsp)" })
           nmap("gt", vim.lsp.buf.type_definition, { desc = "Go to type definition (lsp)" })
@@ -75,8 +137,18 @@ return {
           local client = vim.lsp.get_client_by_id(attach_event.data.client_id)
           local lsp_attach_group = "lsp-attach-highlights"
 
+          if client and client.name == "clangd" then
+            nmap("<leader>ch", "<cmd>LspClangdSwitchSourceHeader<cr>", { desc = "Switch source/header (clangd)" })
+          end
+
+          if client and client.name == "texlab" then
+            nmap("<leader>lb", "<cmd>LspTexlabBuild<cr>", { desc = "Build LaTeX" })
+            nmap("<leader>lv", "<cmd>LspTexlabForward<cr>", { desc = "Forward search to PDF" })
+          end
+
           if client and client:supports_method(vim.lsp.protocol.Methods.textDocument_formatting, attach_event.buf) then
             nmap("grf", vim.lsp.buf.format, { desc = "Format document" })
+            vmap("grf", vim.lsp.buf.format, { desc = "Format selection" })
           end
 
           if client and client:supports_method(vim.lsp.protocol.Methods.textDocument_documentHighlight, attach_event.buf) then
