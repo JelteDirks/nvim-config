@@ -16,7 +16,12 @@ return {
           end
           return 'make install_jsregexp'
         end)(),
+        dependencies = { 'rafamadriz/friendly-snippets' },
         opts = {},
+        config = function(_, opts)
+          require('luasnip').setup(opts)
+          require('luasnip.loaders.from_vscode').lazy_load()
+        end,
       },
       'folke/lazydev.nvim',
     },

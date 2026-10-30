@@ -20,22 +20,39 @@ end
 local pipe_path = vim.fn.stdpath("cache") .. "/nvim-server.pipe"
 
 local function server_running(path)
-  if vim.fn.filereadable(path) == 0 then
+  if not vim.uv.fs_stat(path) then
     return false
   end
 
-  -- Try connecting via jobstart
-  local ok = pcall(vim.fn.sockconnect, "pipe", path, { rpc = false })
-  return ok
+  local ok, chan = pcall(vim.fn.sockconnect, "pipe", path, { rpc = false })
+  if ok and chan > 0 then
+    vim.fn.chanclose(chan)
+    return true
+  end
+  return false
 end
 
-if not server_running(pipe_path) then
+-- Claim the shared pipe (used by Skim's inverse search) unless another
+-- instance already owns it.
+local function claim_server()
+  if vim.tbl_contains(vim.fn.serverlist(), pipe_path) or server_running(pipe_path) then
+    return
+  end
+
   -- Remove stale socket if present
-  if vim.fn.filereadable(pipe_path) == 1 then
+  if vim.uv.fs_stat(pipe_path) then
     vim.fn.delete(pipe_path)
   end
 
   vim.fn.serverstart(pipe_path)
+  vim.env.NVIM = pipe_path
 end
 
-vim.env.NVIM = pipe_path
+claim_server()
+
+-- Retry when a LaTeX file is opened, so this instance takes over the pipe
+-- once the instance that owned it has exited.
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = "tex",
+  callback = claim_server,
+})
