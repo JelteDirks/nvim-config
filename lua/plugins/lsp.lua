@@ -89,6 +89,28 @@ return {
         },
       })
 
+      -- Swift, through the selected Xcode's sourcekit-lsp so that it matches the
+      -- compiler. SwiftPM packages work as they are. An Xcode project needs a
+      -- buildServer.json next to it, written by xcode-build-server:
+      --   xcode-build-server config -project Breaker.xcodeproj -scheme Breaker
+      -- and one build (Xcode or xcodebuild) that it can read the flags from.
+      vim.lsp.config("sourcekit", {
+        cmd = { "xcrun", "sourcekit-lsp" },
+        -- lspconfig also lists c, cpp, objc and objcpp, which clangd handles.
+        filetypes = { "swift" },
+        -- The nearest buildServer.json or Package.swift wins, so a local package
+        -- next to an Xcode project gets its own SwiftPM workspace. lspconfig's
+        -- default prefers any *.xcodeproj further up.
+        root_dir = function(bufnr, on_dir)
+          local file = vim.api.nvim_buf_get_name(bufnr)
+          local marker = vim.fs.find({ "buildServer.json", ".bsp", "Package.swift" }, {
+            upward = true,
+            path = vim.fs.dirname(file),
+          })[1]
+          on_dir(marker and vim.fs.dirname(marker) or vim.fs.root(bufnr, ".git") or vim.fs.dirname(file))
+        end,
+      })
+
       vim.lsp.config('jdtls', {
         cmd = { 'jdtls' }
       })
@@ -129,6 +151,7 @@ return {
         "lua_ls",
         "texlab",
         "ltex_plus",
+        "sourcekit",
       })
 
       vim.api.nvim_create_autocmd("LspAttach", {

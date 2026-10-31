@@ -30,6 +30,7 @@ return {
         "python",
         "latex",
         "bibtex",
+        "swift", -- generated from its grammar: needs the tree-sitter CLI and node
       },
       auto_install = true,
       indent = {
@@ -49,7 +50,16 @@ return {
       },
     },
     config = function(_, opts)
+      -- This (archived) branch runs `tree-sitter generate --no-bindings`, a flag
+      -- that tree-sitter 0.25+ removed. Parsers generated from their grammar,
+      -- such as swift, fail to install without this override.
+      require('nvim-treesitter.install').ts_generate_args = { "generate", "--abi", vim.treesitter.language_version }
+
       require('nvim-treesitter.configs').setup(opts)
+
+      -- Metal Shading Language is C++ with extra attributes; the C++ parser
+      -- highlights it well enough, and clangd stays out of .metal files.
+      vim.treesitter.language.register("cpp", "metal")
 
       -- Explicitly ensure highlighting starts for markdown
       vim.api.nvim_create_autocmd("FileType", {
