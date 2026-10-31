@@ -121,23 +121,231 @@ local function select_target(root, on_done)
   end
 end
 
-local function xcodebuild(root, target)
-  vim.cmd("botright split | terminal xcodebuild -workspace " .. vim.fn.shellescape(target.workspace)
-    .. " -scheme " .. vim.fn.shellescape(target.scheme) .. " build")
+-- Runs an Xcode action with the workspace and scheme from buildServer.json,
+-- binding a scheme first if there is none. Returns false outside Xcode projects.
+local function with_target(callback)
+  local root, is_xcode = project_root()
+  if not is_xcode then
+    return false
+  end
+  local target = bound_target(root)
+  if target then
+    callback(target)
+  else
+    select_target(root, callback)
+  end
+  return true
+end
+
+-- The simulator to build, test and run for, as { name, udid }; nil means this
+-- Mac. Kept in a global so all Swift buffers share it for the session.
+local function destination()
+  local simulator = vim.g.xcode_simulator
+  return simulator and ("id=" .. simulator.udid) or "platform=macOS"
+end
+
+local function destination_name()
+  local simulator = vim.g.xcode_simulator
+  return simulator and simulator.name or "My Mac"
+end
+
+local function xcodebuild_args(target)
+  return { "-workspace", target.workspace, "-scheme", target.scheme, "-destination", destination() }
+end
+
+local function shell_join(args)
+  return table.concat(vim.tbl_map(vim.fn.shellescape, args), " ")
+end
+
+local function terminal(cmd)
+  vim.cmd("botright new")
+  vim.fn.jobstart(cmd, { term = true })
+end
+
+local function xcodebuild(action, target)
+  vim.notify("xcodebuild " .. action .. ": " .. target.scheme .. " on " .. destination_name(), vim.log.levels.INFO)
+  terminal("xcodebuild " .. shell_join(xcodebuild_args(target)) .. " " .. action)
+end
+
+-- Builds the scheme, then starts its app: on this Mac by running the executable,
+-- in a simulator with simctl. Either way the app's output shows in the terminal.
+local function xcode_run(target)
+  local args = xcodebuild_args(target)
+  vim.notify("xcodebuild: reading build settings for " .. destination_name(), vim.log.levels.INFO)
+  vim.system(vim.list_extend({ "xcodebuild", "-showBuildSettings", "-json" }, args), { text = true },
+    vim.schedule_wrap(function(result)
+      local ok, targets = pcall(vim.json.decode, result.stdout:sub((result.stdout:find("%[")) or 1))
+      local settings
+      for _, t in ipairs(ok and targets or {}) do
+        if t.buildSettings.PRODUCT_TYPE == "com.apple.product-type.application" then
+          settings = t.buildSettings
+          break
+        end
+      end
+      if not settings then
+        vim.notify("xcodebuild: scheme " .. target.scheme .. " builds no app\n" .. result.stderr, vim.log.levels.ERROR)
+        return
+      end
+
+      local build = "xcodebuild " .. shell_join(args) .. " build"
+      local launch
+      local simulator = vim.g.xcode_simulator
+      if simulator then
+        local udid = vim.fn.shellescape(simulator.udid)
+        local app = vim.fn.shellescape(settings.TARGET_BUILD_DIR .. "/" .. settings.WRAPPER_NAME)
+        -- boot fails when the simulator is already booted; that is fine.
+        launch = "{ xcrun simctl boot " .. udid .. " 2>/dev/null; true; }"
+          .. " && open -a Simulator"
+          .. " && xcrun simctl install " .. udid .. " " .. app
+          .. " && xcrun simctl launch --console-pty --terminate-running-process " .. udid .. " "
+          .. vim.fn.shellescape(settings.PRODUCT_BUNDLE_IDENTIFIER)
+      else
+        launch = vim.fn.shellescape(settings.TARGET_BUILD_DIR .. "/" .. settings.EXECUTABLE_PATH)
+      end
+      vim.notify("xcodebuild run: " .. target.scheme .. " on " .. destination_name(), vim.log.levels.INFO)
+      terminal(build .. " && " .. launch)
+    end))
+end
+
+-- Telescope picker over this Mac and every available simulator.
+local function pick_destination()
+  local function simctl_list(kind)
+    local result = vim.system({ "xcrun", "simctl", "list", "-j", kind, "available" }, { text = true }):wait()
+    local ok, list = pcall(vim.json.decode, result.stdout)
+    return ok and list[kind] or nil
+  end
+  local devices, runtimes = simctl_list("devices"), simctl_list("runtimes")
+  if not devices or not runtimes then
+    vim.notify("xcrun simctl list failed", vim.log.levels.ERROR)
+    return
+  end
+
+  local simulators = {}
+  for _, runtime in ipairs(runtimes) do
+    for _, device in ipairs(devices[runtime.identifier] or {}) do
+      table.insert(simulators, {
+        name = device.name .. " (" .. runtime.name .. ")",
+        udid = device.udid,
+        platform = runtime.platform or runtime.name,
+        version = vim.version.parse(runtime.version, { strict = false }),
+        booted = device.state == "Booted",
+      })
+    end
+  end
+  -- Newest OS first within a platform, then by device name.
+  table.sort(simulators, function(a, b)
+    if a.platform ~= b.platform then
+      return a.platform < b.platform
+    end
+    if a.version and b.version and a.version ~= b.version then
+      return a.version > b.version
+    end
+    return a.name < b.name
+  end)
+  table.insert(simulators, 1, { name = "My Mac" })
+
+  local current = vim.g.xcode_simulator and vim.g.xcode_simulator.udid
+  local pickers = require("telescope.pickers")
+  local finders = require("telescope.finders")
+  local actions = require("telescope.actions")
+  local action_state = require("telescope.actions.state")
+  pickers.new(require("telescope.themes").get_dropdown(), {
+    prompt_title = "Run destination (now: " .. destination_name() .. ")",
+    finder = finders.new_table({
+      results = simulators,
+      entry_maker = function(simulator)
+        local marker = simulator.udid == current and "● " or "  "
+        return {
+          value = simulator,
+          display = marker .. simulator.name .. (simulator.booted and "  [booted]" or ""),
+          ordinal = simulator.name,
+        }
+      end,
+    }),
+    sorter = require("telescope.config").values.generic_sorter({}),
+    attach_mappings = function(prompt_bufnr)
+      actions.select_default:replace(function()
+        local entry = action_state.get_selected_entry()
+        actions.close(prompt_bufnr)
+        if not entry then
+          return
+        end
+        local simulator = entry.value
+        vim.g.xcode_simulator = simulator.udid and { name = simulator.name, udid = simulator.udid } or nil
+        vim.notify("Xcode destination: " .. destination_name(), vim.log.levels.INFO)
+      end)
+      return true
+    end,
+  }):find()
+end
+
+-- The tests declared at the top level of this file: XCTestCase subclasses, Swift
+-- Testing suites (with @Suite or just containing @Test) and extensions adding
+-- tests, as { name }, plus free @Test functions, as { name, func = true }.
+local function file_tests()
+  local ok, parser = pcall(vim.treesitter.get_parser, bufnr, "swift")
+  if not ok or not parser then
+    vim.notify("No Swift treesitter parser to find the tests in this file", vim.log.levels.ERROR)
+    return {}
+  end
+  local tests, seen = {}, {}
+  for node in parser:parse()[1]:root():iter_children() do
+    local name = node:field("name")[1]
+    local text = vim.treesitter.get_node_text(node, bufnr)
+    local header, body = text:match("^([^{]*)(.*)$")
+    local is_test
+    if node:type() == "class_declaration" then
+      is_test = header:find("XCTestCase") or header:find("@Suite")
+        or body:find("@Test") or body:find("func%s+test")
+    elseif node:type() == "function_declaration" then
+      is_test = header:find("@Test")
+    end
+    if is_test and name then
+      local test = { name = vim.treesitter.get_node_text(name, bufnr), func = node:type() == "function_declaration" }
+      if not seen[test.name] then
+        seen[test.name] = true
+        table.insert(tests, test)
+      end
+    end
+  end
+  return tests
+end
+
+-- The Xcode test target this file belongs to. Xcode names a target's folder
+-- after it, so this is the nearest folder named like one of the project's
+-- targets. Workspaces do not list targets; then the nearest folder is used.
+local function test_target(target, callback)
+  local folders = {}
+  for dir in vim.fs.parents(vim.api.nvim_buf_get_name(bufnr)) do
+    table.insert(folders, vim.fs.basename(dir))
+  end
+  local project = target.workspace:match("^(.*%.xcodeproj)/project%.xcworkspace$")
+  if not project then
+    callback(folders[1])
+    return
+  end
+  vim.system({ "xcodebuild", "-list", "-json", "-project", project }, { text = true }, vim.schedule_wrap(function(result)
+    local ok, list = pcall(vim.json.decode, result.stdout:sub((result.stdout:find("{")) or 1))
+    local targets = ok and list.project and list.project.targets or {}
+    for _, folder in ipairs(folders) do
+      if vim.tbl_contains(targets, folder) then
+        callback(folder)
+        return
+      end
+    end
+    vim.ui.select(targets, { prompt = "Test target of this file" }, function(choice)
+      if choice then
+        callback(choice)
+      end
+    end)
+  end))
 end
 
 nmap("<leader>xb", function()
-  local root, is_xcode = project_root()
-  if is_xcode then
-    local target = bound_target(root)
-    if target then
-      xcodebuild(root, target)
-    else
-      select_target(root, function(t) xcodebuild(root, t) end)
-    end
+  if with_target(function(target) xcodebuild("build", target) end) then
     return
   end
-  root = package_root()
+  local root = package_root()
   if not root then
     return
   end
@@ -159,6 +367,14 @@ nmap("<leader>xb", function()
   end))
 end, { desc = "Build: xcodebuild (terminal) or swift build (quickfix)" })
 
+nmap("<leader>xr", function()
+  if not with_target(xcode_run) then
+    vim.notify("No Xcode project or workspace above this file", vim.log.levels.WARN)
+  end
+end, { desc = "Build and run the app on the selected destination (terminal)" })
+
+nmap("<leader>xd", pick_destination, { desc = "Select Xcode destination: My Mac or a simulator" })
+
 nmap("<leader>xs", function()
   local root, is_xcode = project_root()
   if not is_xcode then
@@ -169,9 +385,47 @@ nmap("<leader>xs", function()
 end, { desc = "Select Xcode scheme (rewrites buildServer.json)" })
 
 nmap("<leader>xt", function()
+  if with_target(function(target) xcodebuild("test", target) end) then
+    return
+  end
   local root = package_root()
   if not root then
     return
   end
   vim.cmd("botright split | terminal xcrun swift test --package-path " .. vim.fn.shellescape(root))
-end, { desc = "Run swift test for this SwiftPM package (terminal)" })
+end, { desc = "Test: xcodebuild test or swift test (terminal)" })
+
+nmap("<leader>xT", function()
+  local tests = file_tests()
+  if #tests == 0 then
+    vim.notify("No tests found in this file", vim.log.levels.WARN)
+    return
+  end
+  local names = table.concat(vim.tbl_map(function(t) return t.name end, tests), ", ")
+
+  if with_target(function(target)
+    test_target(target, function(test_target_name)
+      -- Test identifiers are Target/Type, or Target/function() for free @Test functions.
+      local only = vim.tbl_map(function(t)
+        return "-only-testing:" .. test_target_name .. "/" .. t.name .. (t.func and "()" or "")
+      end, tests)
+      vim.notify("xcodebuild test: " .. names .. " on " .. destination_name(), vim.log.levels.INFO)
+      terminal("xcodebuild " .. shell_join(xcodebuild_args(target)) .. " test " .. shell_join(only))
+    end)
+  end) then
+    return
+  end
+
+  local root = package_root()
+  if not root then
+    return
+  end
+  -- --filter matches Module.Type/test or Module.function(), so anchor on the
+  -- dot before the name and the / or ( after it.
+  local args = { "xcrun", "swift", "test", "--package-path", root }
+  for _, t in ipairs(tests) do
+    vim.list_extend(args, { "--filter", "\\." .. t.name .. (t.func and "\\(" or "/") })
+  end
+  vim.notify("swift test: " .. names, vim.log.levels.INFO)
+  terminal(shell_join(args))
+end, { desc = "Test the tests in this file: xcodebuild or swift test (terminal)" })
