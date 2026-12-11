@@ -37,86 +37,15 @@ local function get_text(is_visual)
   return table.concat(vim.api.nvim_buf_get_lines(buf, first - 1, last, false), "\n")
 end
 
-local function show(output)
-  vim.cmd("botright 15new")
-  local buf = vim.api.nvim_get_current_buf()
-  vim.bo[buf].buftype = "nofile"
-  vim.bo[buf].bufhidden = "wipe"
-  vim.bo[buf].filetype = "markdown"
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(output, "\n"))
-  vim.keymap.set("n", "q", "<cmd>close<cr>", { buffer = buf })
-end
-
-local models = { "sonnet", "opus", "haiku" }
-local efforts = { "low", "medium", "high", "xhigh", "max" }
-
-local function choices()
-  local items, default = {}, 1
-  for _, model in ipairs(models) do
-    for _, effort in ipairs(efforts) do
-      table.insert(items, { model = model, effort = effort, label = model .. " / " .. effort })
-      if model == "sonnet" and effort == "medium" then
-        default = #items
-      end
-    end
-  end
-  return items, default
-end
-
-local function ask(text)
-  vim.notify("Proofreading with Claude...", vim.log.levels.INFO)
-  return function(choice)
-    vim.system(
-      { "claude", "-p", "--model=" .. choice.model, "--effort=" .. choice.effort, prompt },
-      { stdin = text, text = true },
-      function(res)
-        vim.schedule(function()
-          if res.code ~= 0 then
-            vim.notify("Proofread failed: " .. (res.stderr or ""), vim.log.levels.ERROR)
-            return
-          end
-          show(res.stdout)
-        end)
-      end
-    )
-  end
-end
-
 function M.run(is_visual)
   local text = get_text(is_visual)
   if vim.trim(text) == "" then
     return
   end
-  local pickers = require("telescope.pickers")
-  local finders = require("telescope.finders")
-  local conf = require("telescope.config").values
-  local actions = require("telescope.actions")
-  local action_state = require("telescope.actions.state")
-
-  local items, default = choices()
-  pickers
-    .new(require("telescope.themes").get_dropdown({}), {
-      prompt_title = "Claude model / effort",
-      default_selection_index = default,
-      finder = finders.new_table({
-        results = items,
-        entry_maker = function(item)
-          return { value = item, display = item.label, ordinal = item.label }
-        end,
-      }),
-      sorter = conf.generic_sorter({}),
-      attach_mappings = function(prompt_bufnr)
-        actions.select_default:replace(function()
-          local entry = action_state.get_selected_entry()
-          actions.close(prompt_bufnr)
-          if entry then
-            ask(text)(entry.value)
-          end
-        end)
-        return true
-      end,
-    })
-    :find()
+  local claude = require("custom.claude")
+  claude.pick_model(function(choice)
+    claude.run(text, choice, { prompt = prompt, label = "Proofreading with Claude" })
+  end)
 end
 
 function M.attach(buf)

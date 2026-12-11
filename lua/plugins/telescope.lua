@@ -38,7 +38,7 @@ return {
         },
       }
 
-      vim.tbl_deep_extend("force", opts, localopts)
+      opts = vim.tbl_deep_extend("force", opts, localopts)
 
       telescope.setup(opts)
 

@@ -13,6 +13,8 @@ local lazy_opts = {
 
 require("lazy").setup("plugins", lazy_opts)
 
+require("custom.ask").setup()
+
 local ok, err = pcall(vim.cmd.colorscheme, vim.g.colorscheme)
 if not ok then
   vim.notify("Colorscheme '" .. vim.g.colorscheme .. "' does not exist", vim.log.levels.ERROR)

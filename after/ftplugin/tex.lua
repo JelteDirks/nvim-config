@@ -8,3 +8,5 @@ vim.opt_local.spelllang = "en_gb"
 vim.keymap.set("n", "<leader>ls", "<cmd>setlocal spell!<cr>", { buffer = true, desc = "Toggle spell underlines" })
 
 require("custom.proofread").attach(vim.api.nvim_get_current_buf())
+
+require("custom.latex").attach(vim.api.nvim_get_current_buf())

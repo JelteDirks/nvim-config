@@ -37,6 +37,10 @@ vim.g.loaded_python3_provider = 0
 vim.g.loaded_ruby_provider = 0
 vim.g.loaded_perl_provider = 0
 
+-- A .tex file without LaTeX markers near the top (a section that is \input
+-- elsewhere) is LaTeX, not plain TeX, so after/ftplugin/tex.lua runs for it.
+vim.g.tex_flavor = "latex"
+
 vim.opt.hlsearch = true
 vim.keymap.set("n", "<Esc>", "<cmd>nohlsearch<CR>")
 

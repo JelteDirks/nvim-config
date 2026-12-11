@@ -37,6 +37,13 @@ return {
         desc = 'Debug CMake target (DAP)',
       },
       {
+        '<leader>dT',
+        function()
+          require("custom.sift_dap").pick()
+        end,
+        desc = 'Debug dvrsim with a .sift trace (DAP)',
+      },
+      {
         '<leader>du',
         function()
           require("dap").step_out()
@@ -135,10 +142,30 @@ return {
         command = codelldbadapter,
       }
 
+      -- Adapter for C/C++ (type "lldb", also used by custom.cmake_dap and
+      -- custom.sift_dap): lldb-dap when present, else codelldb. codelldb's
+      -- bundled lldb 20 resolves no breakpoints in Apple clang 21's DWARF 5.
+      -- Xcode's lldb-dap goes first: Homebrew LLVM's (21.1.8) never responds.
+      local lldb_dap = ""
+      if vim.fn.executable("xcrun") == 1 then
+        local found = vim.fn.trim(vim.fn.system({ "xcrun", "--find", "lldb-dap" }))
+        if vim.v.shell_error == 0 then
+          lldb_dap = found
+        end
+      end
+      if lldb_dap == "" then
+        lldb_dap = vim.fn.exepath("lldb-dap")
+      end
+      if lldb_dap ~= "" then
+        dap.adapters.lldb = { type = "executable", command = lldb_dap }
+      else
+        dap.adapters.lldb = dap.adapters.codelldb
+      end
+
       dap.configurations.cpp = {
         {
           name = "Launch file",
-          type = "codelldb",
+          type = "lldb",
           request = "launch",
           program = function()
             return vim.fn.input('Path to executable: ', vim.fn.getcwd() .. '/', 'file')
@@ -223,6 +250,57 @@ return {
 
         console = "integratedTerminal",
       })
+
+      -- DAP setup for Swift using Xcode's lldb-dap
+      dap.adapters["lldb-dap"] = {
+        type = "executable",
+        command = "/usr/bin/xcrun",
+        args = { "lldb-dap" },
+      }
+
+      local function get_swift_bin_path()
+        local bin_dir = vim.fn.trim(vim.fn.system("swift build --show-bin-path 2>/dev/null"))
+        if vim.v.shell_error == 0 and bin_dir ~= "" and vim.uv.fs_stat(bin_dir) then
+          return bin_dir .. "/"
+        end
+        return vim.fn.getcwd() .. "/"
+      end
+
+      dap.configurations.swift = {
+        {
+          name = "Launch Swift executable",
+          type = "lldb-dap",
+          request = "launch",
+          program = function()
+            return vim.fn.input("Path to executable: ", get_swift_bin_path(), "file")
+          end,
+          cwd = "${workspaceFolder}",
+          stopOnEntry = false,
+          args = function()
+            local input = vim.fn.input("Arguments: ")
+            return vim.split(input, "%s+", { trimempty = true })
+          end,
+        },
+        {
+          name = "Debug XCTest bundle",
+          type = "lldb-dap",
+          request = "launch",
+          program = "/Applications/Xcode.app/Contents/Developer/usr/bin/xctest",
+          args = function()
+            local bundle = vim.fn.input("Path to .xctest bundle: ", get_swift_bin_path(), "file")
+            return { bundle }
+          end,
+          cwd = "${workspaceFolder}",
+          stopOnEntry = false,
+        },
+        {
+          name = "Attach to process",
+          type = "lldb-dap",
+          request = "attach",
+          pid = require("dap.utils").pick_process,
+          cwd = "${workspaceFolder}",
+        },
+      }
 
     end
   }

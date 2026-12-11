@@ -51,23 +51,9 @@ return {
       vim.lsp.config("texlab", {
         settings = {
           texlab = {
-            build = {
-              executable = "latexmk",
-              args = {
-                "-pdf",
-                "-interaction=nonstopmode",
-                "-synctex=1",
-                "%f",
-              },
-              -- Builds on save are sent from the LspAttach autocmd below, so the
-              -- request carries the cursor position for forwardSearchAfter.
-              onSave = false,
-              forwardSearchAfter = true,
-            },
-            forwardSearch = {
-              executable = "/Applications/Skim.app/Contents/SharedSupport/displayline",
-              args = { "-r", "-g", "%l", "%p", "%f" },
-            },
+            -- Building and forward search are done by lua/custom/latex.lua, which
+            -- runs latexmk itself so a project's latexmkrc decides the engine
+            -- and output directory, and lets you pick the document to build.
             chktex = {
               onOpenAndSave = true,
               onEdit = false,
@@ -179,33 +165,6 @@ return {
 
           if client and client.name == "clangd" then
             nmap("<leader>ch", "<cmd>LspClangdSwitchSourceHeader<cr>", { desc = "Switch source/header (clangd)" })
-          end
-
-          if client and client.name == "texlab" then
-            nmap("<leader>lb", "<cmd>LspTexlabBuild<cr>", { desc = "Build LaTeX" })
-            nmap("<leader>lv", "<cmd>LspTexlabForward<cr>", { desc = "Forward search to PDF" })
-
-            local build_group = vim.api.nvim_create_augroup("texlab-build-on-save", { clear = false })
-            vim.api.nvim_clear_autocmds({ group = build_group, buffer = attach_event.buf })
-            vim.api.nvim_create_autocmd("BufWritePost", {
-              group = build_group,
-              buffer = attach_event.buf,
-              callback = function()
-                local params = { textDocument = vim.lsp.util.make_text_document_params(attach_event.buf) }
-                if vim.api.nvim_get_current_buf() == attach_event.buf then
-                  params = vim.lsp.util.make_position_params(0, client.offset_encoding)
-                end
-                client:request("textDocument/build", params, function(err, result)
-                  if err then
-                    vim.notify("LaTeX build failed: " .. err.message, vim.log.levels.ERROR)
-                  elseif result and result.status == 1 then
-                    vim.notify("LaTeX build finished with errors", vim.log.levels.WARN)
-                  elseif result and result.status == 2 then
-                    vim.notify("LaTeX build could not be started", vim.log.levels.ERROR)
-                  end
-                end, attach_event.buf)
-              end,
-            })
           end
 
           if client and client:supports_method(vim.lsp.protocol.Methods.textDocument_formatting, attach_event.buf) then

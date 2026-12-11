@@ -1,7 +1,7 @@
 vim.notify("lua/custom/cmake_dap.lua", vim.log.levels.INFO)
 
 -- Pick a CMake executable target (per configure preset) with telescope, build it
--- and launch it under codelldb. Targets are discovered through the CMake File API.
+-- and launch it under lldb-dap (or codelldb). Targets are discovered through the CMake File API.
 
 local M = {}
 
@@ -281,7 +281,7 @@ local function launch(target, root)
     run_cmake(cmd, root, "Building " .. target.name, function()
       require("dap").run({
         name = target.name .. " (" .. target.preset .. ")",
-        type = "codelldb",
+        type = "lldb", -- lldb-dap if present, else codelldb (see nvim-dap.lua)
         request = "launch",
         program = target.program,
         args = split_args(input),
