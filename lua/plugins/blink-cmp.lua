@@ -53,6 +53,24 @@ return {
         default = { 'lsp', 'path', 'snippets', 'lazydev' },
         providers = {
           lazydev = { module = 'lazydev.integrations.blink', score_offset = 100 },
+          lsp = {
+            -- texlab gives labels of figures and tables the kind Method, so
+            -- auto_brackets appended `{}` to them (`\autoref{fig:x{}}`). In TeX
+            -- buffers, show those as Reference instead; commands stay Function
+            -- and keep their `{}`.
+            transform_items = function(ctx, items)
+              if vim.bo[ctx.bufnr].filetype ~= 'tex' then
+                return items
+              end
+              local kinds = require('blink.cmp.types').CompletionItemKind
+              for _, item in ipairs(items) do
+                if item.kind == kinds.Method then
+                  item.kind = kinds.Reference
+                end
+              end
+              return items
+            end,
+          },
         },
       },
 
