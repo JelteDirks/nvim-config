@@ -44,6 +44,17 @@ vim.g.tex_flavor = "latex"
 vim.opt.hlsearch = true
 vim.keymap.set("n", "<Esc>", "<cmd>nohlsearch<CR>")
 
+-- Arrow keys resize the focused window (a count multiplies the step, e.g. 5<Up>).
+local function resize(cmd)
+  return function()
+    vim.cmd(cmd:format(2 * vim.v.count1))
+  end
+end
+vim.keymap.set("n", "<Up>", resize("resize +%d"), { desc = "Increase window height" })
+vim.keymap.set("n", "<Down>", resize("resize -%d"), { desc = "Decrease window height" })
+vim.keymap.set("n", "<Right>", resize("vertical resize +%d"), { desc = "Increase window width" })
+vim.keymap.set("n", "<Left>", resize("vertical resize -%d"), { desc = "Decrease window width" })
+
 vim.api.nvim_create_autocmd({ "TextYankPost" }, {
   desc = "Highlight the text that is yanked",
   group = vim.api.nvim_create_augroup("highlight-yanked-text", { clear = true }),

@@ -3,7 +3,9 @@
 
 local M = {}
 
-local models = { "sonnet", "opus", "haiku" }
+-- The default (haiku / medium) must stay within the first rows: the dropdown
+-- only shows ~11 results, and a preselected row below that is off-screen.
+local models = { "haiku", "sonnet", "opus" }
 local efforts = { "low", "medium", "high", "xhigh", "max" }
 
 local function choices()
@@ -11,7 +13,7 @@ local function choices()
   for _, model in ipairs(models) do
     for _, effort in ipairs(efforts) do
       table.insert(items, { model = model, effort = effort, label = model .. " / " .. effort })
-      if model == "sonnet" and effort == "medium" then
+      if model == "haiku" and effort == "medium" then
         default = #items
       end
     end
